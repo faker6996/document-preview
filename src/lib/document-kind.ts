@@ -65,25 +65,6 @@ export type DocumentPreviewFile = {
   sizeBytes?: number | null;
 };
 
-export function resolveDocumentExtension(fileName?: string | null, fileExt?: string | null, contentType?: string | null) {
-  const explicit = String(fileExt || "").trim().replace(/^\./, "").toLowerCase();
-  if (explicit) return explicit;
-
-  const normalizedName = String(fileName || "").trim();
-  const baseName = normalizedName.split(/[\\/]/).pop()?.trim() || "";
-  if (baseName) {
-    const known = KNOWN_FILENAMES[baseName.toLowerCase()];
-    if (known) return known;
-    const dotIndex = baseName.lastIndexOf(".");
-    if (dotIndex !== -1 && dotIndex < baseName.length - 1) {
-      return baseName.slice(dotIndex + 1).trim().toLowerCase();
-    }
-  }
-
-  const mime = String(contentType || "").split(";")[0].trim().toLowerCase();
-  return MIME_EXTENSION_MAP[mime] || "";
-}
-
 export type DocumentViewerKind =
   | "pdf"
   | "docx"
@@ -159,27 +140,76 @@ const VIEWER_TEXT_EXTENSIONS = new Set(["txt", "log"]);
 const VIEWER_ARCHIVE_EXTENSIONS = new Set(["zip"]);
 const VIEWER_LEGACY_EXTENSIONS = new Set(["doc", "ppt", "rtf", "odt", "ods", "odp"]);
 
-export function resolveDocumentViewerKind(extension: string, contentType?: string | null): DocumentViewerKind {
-  const ext = String(extension || "").trim().replace(/^\./, "").toLowerCase();
-  const mime = String(contentType || "").split(";")[0].trim().toLowerCase();
+function normalizeExtension(extension?: string | null): string {
+  return String(extension || "").trim().replace(/^\./, "").toLowerCase();
+}
 
-  if (VIEWER_IMAGE_EXTENSIONS.has(ext) || mime.startsWith("image/")) return "image";
-  if (VIEWER_VIDEO_EXTENSIONS.has(ext) || mime.startsWith("video/")) return "video";
-  if (VIEWER_AUDIO_EXTENSIONS.has(ext) || mime.startsWith("audio/")) return "audio";
-  if (ext === "pdf" || mime.includes("pdf")) return "pdf";
-  if (ext === "docx") return "docx";
+function normalizeMime(contentType?: string | null): string {
+  return String(contentType || "").split(";")[0].trim().toLowerCase();
+}
+
+function kindFromExtension(ext: string): DocumentViewerKind | null {
+  if (VIEWER_IMAGE_EXTENSIONS.has(ext)) return "image";
+  if (VIEWER_VIDEO_EXTENSIONS.has(ext)) return "video";
+  if (VIEWER_AUDIO_EXTENSIONS.has(ext)) return "audio";
+  if (ext === "pdf" || ext === "docx" || ext === "pptx" || ext === "xml" || ext === "json") return ext;
   if (ext === "xlsx" || ext === "xls") return "xlsx";
-  if (ext === "csv" || ext === "tsv" || mime.includes("csv") || mime.includes("tab-separated")) return "csv";
-  if (ext === "pptx") return "pptx";
-  if (VIEWER_ARCHIVE_EXTENSIONS.has(ext) || mime === "application/zip" || mime === "application/x-zip-compressed") return "archive";
-  if (VIEWER_MARKDOWN_EXTENSIONS.has(ext) || mime === "text/markdown") return "markdown";
-  if (VIEWER_HTML_EXTENSIONS.has(ext) || mime === "text/html") return "html";
-  if (ext === "xml" || mime.includes("xml")) return "xml";
-  if (ext === "json" || mime.includes("json")) return "json";
+  if (ext === "csv" || ext === "tsv") return "csv";
+  if (VIEWER_ARCHIVE_EXTENSIONS.has(ext)) return "archive";
+  if (VIEWER_MARKDOWN_EXTENSIONS.has(ext)) return "markdown";
+  if (VIEWER_HTML_EXTENSIONS.has(ext)) return "html";
   if (VIEWER_CODE_EXTENSIONS.has(ext)) return "code";
-  if (VIEWER_TEXT_EXTENSIONS.has(ext) || mime.startsWith("text/")) return "text";
+  if (VIEWER_TEXT_EXTENSIONS.has(ext)) return "text";
   if (VIEWER_LEGACY_EXTENSIONS.has(ext)) return "legacy";
-  return "unsupported";
+  return null;
+}
+
+function kindFromMime(mime: string): DocumentViewerKind | null {
+  if (!mime) return null;
+  const mapped = MIME_EXTENSION_MAP[mime];
+  if (mapped) return kindFromExtension(mapped);
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.includes("pdf")) return "pdf";
+  if (mime.includes("csv") || mime.includes("tab-separated")) return "csv";
+  // "+xml"/"+json" suffixes only: Office types contain "openxmlformats" but are not XML files.
+  if (/[/+]xml$/.test(mime)) return "xml";
+  if (/[/+]json$/.test(mime)) return "json";
+  if (mime.startsWith("text/")) return "text";
+  return null;
+}
+
+/**
+ * Extension used to pick a viewer. A known extension wins; an unknown one ("Report v1.2") gives way
+ * to the MIME type, because servers and users often send names whose last dot is not an extension.
+ */
+export function resolveDocumentExtension(fileName?: string | null, fileExt?: string | null, contentType?: string | null) {
+  const fromMime = MIME_EXTENSION_MAP[normalizeMime(contentType)] || "";
+  const preferKnown = (ext: string) => (kindFromExtension(ext) || !fromMime ? ext : fromMime);
+
+  const explicit = normalizeExtension(fileExt);
+  if (explicit) return preferKnown(explicit);
+
+  const baseName = String(fileName || "").trim().split(/[\\/]/).pop()?.trim() || "";
+  if (baseName) {
+    const known = KNOWN_FILENAMES[baseName.toLowerCase()];
+    if (known) return known;
+    const dotIndex = baseName.lastIndexOf(".");
+    if (dotIndex !== -1 && dotIndex < baseName.length - 1) {
+      return preferKnown(baseName.slice(dotIndex + 1).trim().toLowerCase());
+    }
+  }
+  return fromMime;
+}
+
+export function resolveDocumentViewerKind(extension: string, contentType?: string | null): DocumentViewerKind {
+  const byExtension = kindFromExtension(normalizeExtension(extension));
+  const mime = normalizeMime(contentType);
+  // WebM and Ogg are containers: only the MIME type says whether there is a picture.
+  if (byExtension === "video" && mime.startsWith("audio/")) return "audio";
+  if (byExtension === "audio" && mime.startsWith("video/")) return "video";
+  return byExtension ?? kindFromMime(mime) ?? "unsupported";
 }
 
 export function canPreviewDocumentFile(fileName?: string | null, fileExt?: string | null, contentType?: string | null) {

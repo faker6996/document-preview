@@ -2,9 +2,11 @@
 
 import "@js-preview/excel/lib/index.css";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { AlertCircle, Loader2 } from "lucide-react";
 import { useDocumentPreviewConfig } from "../context";
+import { useFocusInDialog } from "../hooks/useFocusInDialog";
 import { cellAddress, EXCEL_UI_FONT, themeCanvasFont } from "../lib/excel-sheet";
+import { ViewerLoading } from "./ViewerLoading";
+import { ViewerMessage } from "./ViewerMessage";
 
 /**
  * Read-only .xlsx/.xls preview styled after Microsoft Excel (formula bar, grey headers,
@@ -82,8 +84,37 @@ type Previewer = {
   destroy(): void;
   reload?: () => void;
   /** x-spreadsheet instance kept by @js-preview/excel (internal API, read defensively). */
-  xs?: { sheet?: { data?: SheetData } };
+  xs?: { sheet?: { data?: SheetData; table?: { render?: () => void }; editor?: { setOffset?: (offset: unknown) => void } } };
+  offset?: unknown;
+  observer?: MutationObserver;
 };
+
+/**
+ * The library keeps its editors read-only from a MutationObserver that also blurs whatever has focus
+ * in the page, on every change of the grid. Do the same job without taking focus away.
+ */
+function keepReadOnly(previewer: Previewer, host: HTMLElement): MutationObserver {
+  const lock = () =>
+    host.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea").forEach((field) => {
+      if (!field.readOnly) field.readOnly = true;
+    });
+  previewer.observer?.disconnect();
+  const observer = new MutationObserver(lock);
+  observer.observe(host, { childList: true, subtree: true });
+  lock();
+  return observer;
+}
+
+/** The bundled x-spreadsheet does not repaint after a selection, leaving the old row/column headers highlighted. */
+function repaintGrid(previewer: Previewer | null) {
+  try {
+    previewer?.xs?.sheet?.table?.render?.();
+    // Embedded images are painted on top of the grid by the library's setOffset hook.
+    previewer?.xs?.sheet?.editor?.setOffset?.(previewer.offset);
+  } catch {
+    // Cosmetic only.
+  }
+}
 
 /** Address + content of the selected cell in the active sheet (A1 when the sheet has no selection). */
 function readActiveSelection(previewer: Previewer | null) {
@@ -100,28 +131,29 @@ function readActiveSelection(previewer: Previewer | null) {
 
 export function ExcelSpreadsheetPreview({
   buffer,
-  fileName,
-  errorMessage,
+  onRenderError,
   isFullscreen = false,
   fillParent = false,
 }: {
   buffer: ArrayBuffer;
-  fileName?: string;
-  errorMessage: string;
+  onRenderError?: () => void;
   isFullscreen?: boolean;
   fillParent?: boolean;
 }) {
   const { t } = useDocumentPreviewConfig();
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [selection, setSelection] = useState({ address: "A1", content: "" });
   const expand = isFullscreen || fillParent;
+  useFocusInDialog(rootRef, status === "ready");
 
   useEffect(() => {
     let cancelled = false;
     let previewer: Previewer | null = null;
     let rafId = 0;
+    let focusTimer = 0;
+    let readOnlyObserver: MutationObserver | null = null;
 
     // x-spreadsheet sizes its canvas off the host's current layout box, so
     // initializing before the container has settled (e.g. right after a modal
@@ -144,38 +176,42 @@ export function ExcelSpreadsheetPreview({
     const host = hostRef.current;
     if (!host) return;
     host.replaceChildren();
-    queueMicrotask(() => {
-      if (cancelled) return;
-      setLoading(true);
-      setError("");
-      setSelection({ address: "A1", content: "" });
-    });
 
     void waitForLayout(host)
-      .then(() => import("@js-preview/excel"))
-      .then(async ({ default: jsPreviewExcel }) => {
+      .then(() => Promise.all([import("@js-preview/excel"), import("../lib/spreadsheet-preview")]))
+      .then(async ([{ default: jsPreviewExcel }, { prepareWorkbookCells, isLegacySpreadsheet, prepareSpreadsheetPreview }]) => {
         if (cancelled || !hostRef.current) return;
-        const isXls = Boolean(fileName?.toLowerCase().endsWith(".xls"));
+        // Names lie (or have no extension): look at the bytes.
+        const isXls = isLegacySpreadsheet(buffer);
         previewer = jsPreviewExcel.init(hostRef.current, {
           xls: isXls,
           minColLength: 30,
           minRowLength: 100,
           showContextmenu: false,
+          beforeTransformData: prepareWorkbookCells,
           cellSelected: ({ cell, rowIndex, columnIndex }: SelectedCell) => {
             const text = cell?.text;
             setSelection({
               address: cellAddress(rowIndex, columnIndex),
               content: text === undefined || text === null ? "" : String(text),
             });
+            repaintGrid(previewer);
           },
+          cellsSelected: () => repaintGrid(previewer),
         } as unknown as Parameters<typeof jsPreviewExcel.init>[1]) as unknown as Previewer;
         // The canvas exists right after init; theme it before the workbook is drawn.
         applyExcelCanvasTheme(hostRef.current);
-        const previewBuffer = isXls ? buffer : await (await import("../lib/spreadsheet-preview")).prepareSpreadsheetPreview(buffer);
+        readOnlyObserver = keepReadOnly(previewer, hostRef.current);
+        // One blur is already scheduled by init (200 ms): give focus back to the document afterwards.
+        focusTimer = window.setTimeout(() => {
+          const root = rootRef.current;
+          if (document.activeElement === document.body && root?.closest("[role='dialog']")) root.focus({ preventScroll: true });
+        }, 260);
+        const previewBuffer = isXls ? buffer : await prepareSpreadsheetPreview(buffer);
         if (cancelled) return;
         await previewer.preview(previewBuffer);
         if (!cancelled) {
-          setLoading(false);
+          setStatus("ready");
           // Show the real content of the initially selected cell (A1) in the formula bar.
           setSelection(readActiveSelection(previewer));
           // x-spreadsheet sizes its internal layout (grid + sheet-tab footer) off
@@ -192,8 +228,8 @@ export function ExcelSpreadsheetPreview({
       .catch((err) => {
         console.error("Failed to render Excel preview:", err);
         if (!cancelled) {
-          setError(errorMessage);
-          setLoading(false);
+          setStatus("error");
+          onRenderError?.();
         }
       });
 
@@ -213,12 +249,16 @@ export function ExcelSpreadsheetPreview({
       window.removeEventListener("resize", handleResize);
       host.removeEventListener("click", handleSheetTabClick);
       window.cancelAnimationFrame(rafId);
+      window.clearTimeout(focusTimer);
+      readOnlyObserver?.disconnect();
       try {
         previewer?.destroy();
-      } catch {}
+      } catch {
+        // Already torn down.
+      }
       host.replaceChildren();
     };
-  }, [buffer, fileName, errorMessage]);
+  }, [buffer, onRenderError]);
 
   // Resize the canvas when toggling fullscreen.
   useEffect(() => {
@@ -226,16 +266,7 @@ export function ExcelSpreadsheetPreview({
     return () => clearTimeout(timer);
   }, [isFullscreen]);
 
-  if (error) {
-    return (
-      <div className="flex min-h-full flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-        <div className="flex size-12 items-center justify-center rounded-md bg-muted text-muted-foreground">
-          <AlertCircle className="size-6" />
-        </div>
-        <div className="max-w-xl text-sm text-muted-foreground">{error}</div>
-      </div>
-    );
-  }
+  if (status === "error") return <ViewerMessage message={t("spreadsheetUnavailable")} error />;
 
   const cssVariables = {
     "--xl-accent": EXCEL.accent,
@@ -252,7 +283,7 @@ export function ExcelSpreadsheetPreview({
   } as CSSProperties;
 
   return (
-    <div className={`excel-viewer relative flex w-full flex-col ${expand ? "h-full flex-1" : ""}`} style={cssVariables}>
+    <div ref={rootRef} tabIndex={-1} className={`excel-viewer outline-hidden relative flex w-full flex-col ${expand ? "h-full flex-1" : ""}`} style={cssVariables}>
       <style>{EXCEL_VIEWER_CSS}</style>
 
       {/* Formula bar: name box + fx + cell content (read-only). */}
@@ -269,11 +300,7 @@ export function ExcelSpreadsheetPreview({
       </div>
 
       <div className={`relative ${expand ? "min-h-0 flex-1" : ""}`}>
-        {loading && (
-          <div className="excel-loading absolute inset-0 z-60 flex items-center justify-center">
-            <Loader2 className="size-6 animate-spin" />
-          </div>
-        )}
+        {status === "loading" ? <ViewerLoading kind="xlsx" /> : null}
         <div ref={hostRef} className="w-full" style={expand ? { height: "100%" } : { height: 600, minHeight: 600 }} />
       </div>
     </div>
@@ -304,7 +331,6 @@ const EXCEL_VIEWER_CSS = `
   font-size: 14px;
 }
 .excel-viewer .excel-formula-content { color: var(--xl-text); }
-.excel-viewer .excel-loading { background: color-mix(in srgb, var(--xl-paper) 90%, transparent); color: var(--xl-muted); }
 
 .excel-viewer .x-spreadsheet,
 .excel-viewer .x-spreadsheet-sheet,

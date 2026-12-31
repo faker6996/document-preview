@@ -8,13 +8,13 @@ published to npmjs.com with `publishConfig.access=public`. It follows the same r
 
 ```bash
 npm ci
-npm run check                      # typecheck + tests + build
+npm run check                      # typecheck + lint + tests + build
 npm pack --dry-run --ignore-scripts
 ```
 
 ## Releasing (automatic on push to `main`)
 
-Every push to `main` runs `.github/workflows/publish-package.yml`: install, typecheck, tests, build, then
+Every push to `main` runs `.github/workflows/publish-package.yml`: install, typecheck, lint, tests, build, then
 `scripts/auto-release.mjs` decides whether to release.
 
 | Changes since the last tag `vX.Y.Z` | Result |

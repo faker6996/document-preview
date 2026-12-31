@@ -26,10 +26,10 @@ test("canPreviewArchiveEntry allows safe files and blocks directories, nested ar
 
 test("sortArchiveEntries places directories first and sorts naturally", () => {
   const sorted = sortArchiveEntries([
-    { path: "b.txt", name: "b.txt", directory: false, sizeBytes: 1, compressedBytes: 1, modifiedAt: null, previewable: true },
-    { path: "dir/", name: "dir", directory: true, sizeBytes: 0, compressedBytes: 0, modifiedAt: null, previewable: false },
-    { path: "a10.txt", name: "a10.txt", directory: false, sizeBytes: 1, compressedBytes: 1, modifiedAt: null, previewable: true },
-    { path: "a2.txt", name: "a2.txt", directory: false, sizeBytes: 1, compressedBytes: 1, modifiedAt: null, previewable: true },
+    { path: "b.txt", name: "b.txt", directory: false, sizeBytes: 1, compressedBytes: 1, previewable: true },
+    { path: "dir/", name: "dir", directory: true, sizeBytes: 0, compressedBytes: 0, previewable: false },
+    { path: "a10.txt", name: "a10.txt", directory: false, sizeBytes: 1, compressedBytes: 1, previewable: true },
+    { path: "a2.txt", name: "a2.txt", directory: false, sizeBytes: 1, compressedBytes: 1, previewable: true },
   ]);
   assert.deepEqual(
     sorted.map((entry) => entry.path),

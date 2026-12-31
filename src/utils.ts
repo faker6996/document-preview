@@ -8,5 +8,5 @@ export {
   resolveDocumentExtension,
   resolveDocumentViewerKind,
 } from "./lib/document-kind";
-export { stripActiveContent } from "./lib/sanitize";
+export { isDangerousUrl, type SanitizeOptions, stripActiveContent } from "./lib/sanitize";
 export { DOCUMENT_PREVIEW_MESSAGES, type DocumentPreviewLocale, type DocumentPreviewMessages } from "./i18n";

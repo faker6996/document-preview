@@ -1,94 +1,54 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Code2, Eye, Loader2 } from "lucide-react";
-import { useDocumentPreviewConfig } from "../context";
-import { cn } from "../lib/cn";
-import { stripActiveContent } from "../lib/sanitize";
+import { openExternalLinksInNewTab, sanitizeElement } from "../lib/sanitize";
 import { CodeDocumentPreview } from "./CodeDocumentPreview";
+import { ContentShell } from "./ContentShell";
+import { ViewerLoading } from "./ViewerLoading";
+import { type ViewMode, ViewModeToggle } from "./ViewModeToggle";
 
-function decorateMarkdownHtml(html: string): string {
-  if (!html || typeof window === "undefined" || typeof DOMParser === "undefined") return html;
-  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
-  doc.body.querySelectorAll("a[href]").forEach((anchor) => {
-    const href = anchor.getAttribute("href") || "";
-    if (/^https?:\/\//i.test(href)) {
-      anchor.setAttribute("target", "_blank");
-      anchor.setAttribute("rel", "noopener noreferrer");
-    }
-  });
-  return doc.body.innerHTML;
+function toSafeHtml(html: string): string {
+  const { body } = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  // Unlike HTML files, Markdown is rendered in the page itself: raw HTML must not restyle the app.
+  sanitizeElement(body, { isolateFromPage: true });
+  openExternalLinksInNewTab(body);
+  return body.innerHTML;
 }
 
-export function MarkdownPreview({ text }: { text: string }) {
-  const { t } = useDocumentPreviewConfig();
-  const [mode, setMode] = useState<"rendered" | "source">("rendered");
-  const [html, setHtml] = useState<string | null>(null);
+export function MarkdownPreview({ text, onRenderError }: { text: string; onRenderError?: () => void }) {
+  const [mode, setMode] = useState<ViewMode>("rendered");
+  const [result, setResult] = useState<{ text: string; html: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     void import("marked")
       .then(({ marked }) => {
-        if (cancelled) return;
-        const parsed = marked.parse(text, { gfm: true, async: false });
-        const safeHtml = decorateMarkdownHtml(stripActiveContent(typeof parsed === "string" ? parsed : ""));
-        if (!cancelled) setHtml(safeHtml);
+        if (!cancelled) setResult({ text, html: toSafeHtml(marked.parse(text, { gfm: true, async: false })) });
       })
       .catch(() => {
-        if (!cancelled) setHtml("");
+        if (cancelled) return;
+        // The source is still readable.
+        setMode("source");
+        onRenderError?.();
       });
     return () => {
       cancelled = true;
     };
-  }, [text]);
+  }, [onRenderError, text]);
 
   return (
-    <div className="flex min-h-full flex-col bg-card">
-      <div className="sticky top-0 z-10 flex items-center justify-end border-b border-border/60 bg-surface-1/95 px-4 py-1.5 backdrop-blur-xs select-none">
-        <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setMode("rendered")}
-            aria-pressed={mode === "rendered"}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 font-medium transition-colors",
-              mode === "rendered" ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <Eye className="size-3.5" />
-            {t("renderedView")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("source")}
-            aria-pressed={mode === "source"}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 font-medium transition-colors",
-              mode === "source" ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <Code2 className="size-3.5" />
-            {t("sourceView")}
-          </button>
-        </div>
-      </div>
-
+    <ContentShell key={mode} contentClassName={mode === "source" ? "grid" : undefined} toolbarStart={<ViewModeToggle mode={mode} onChange={setMode} />}>
       {mode === "source" ? (
-        <div className="flex-1">
-          <CodeDocumentPreview value={text} extension="md" />
-        </div>
-      ) : html === null ? (
-        <div className="flex flex-1 items-center justify-center gap-3 py-12 text-sm text-muted-foreground">
-          <Loader2 className="size-5 animate-spin" />
-          {t("loading")}
-        </div>
-      ) : (
+        <CodeDocumentPreview value={text} extension="md" />
+      ) : result?.text === text ? (
         <article className="doc-markdown mx-auto w-full max-w-3xl px-6 py-7 text-sm leading-7 text-foreground select-text">
           <style>{MARKDOWN_CSS}</style>
-          <div dangerouslySetInnerHTML={{ __html: html }} />
+          <div dangerouslySetInnerHTML={{ __html: result.html }} />
         </article>
+      ) : (
+        <ViewerLoading kind="markdown" />
       )}
-    </div>
+    </ContentShell>
   );
 }
 
@@ -144,6 +104,9 @@ const MARKDOWN_CSS = `
   padding: 0.45rem 0.75rem;
   text-align: left;
 }
+.doc-markdown [align="right"] { text-align: right; }
+.doc-markdown [align="center"] { text-align: center; }
+.doc-markdown li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.4em; }
 .doc-markdown th {
   font-weight: 600;
   background: color-mix(in srgb, currentColor 6%, transparent);

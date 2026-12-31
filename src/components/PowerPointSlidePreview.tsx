@@ -1,11 +1,15 @@
 "use client";
 
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ChevronLeft, ChevronRight, Loader2, Maximize, Minus, Plus } from "lucide-react";
+import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Maximize, Minus, Plus } from "lucide-react";
 import { useDocumentPreviewConfig } from "../context";
-import { stripActiveContent } from "../lib/sanitize";
+import { useFocusInDialog } from "../hooks/useFocusInDialog";
 import { cn } from "../lib/cn";
+import { openExternalLinksInNewTab, sanitizeElement } from "../lib/sanitize";
 import { clampSlideZoom, fitSlideScale, nextSlideZoom, SLIDE_RENDER_HEIGHT, SLIDE_RENDER_WIDTH } from "../lib/slide-viewer";
+import { IconButton } from "./IconButton";
+import { ViewerLoading } from "./ViewerLoading";
+import { ViewerMessage } from "./ViewerMessage";
 
 /**
  * Read-only .pptx preview laid out like PowerPoint's Normal view: numbered slide thumbnails on
@@ -43,12 +47,13 @@ function readSlideSize(slide: HTMLElement | undefined): SlideSize {
   return width > 0 && height > 0 ? { width, height } : { width: SLIDE_RENDER_WIDTH, height: SLIDE_RENDER_HEIGHT };
 }
 
-export function PowerPointSlidePreview({ buffer, errorMessage }: { buffer: ArrayBuffer; errorMessage: string }) {
+export function PowerPointSlidePreview({ buffer, onRenderError }: { buffer: ArrayBuffer; onRenderError?: () => void }) {
   const { t } = useDocumentPreviewConfig();
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const thumbnailRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const [error, setError] = useState("");
+  const [failed, setFailed] = useState(false);
   const [slides, setSlides] = useState<SlideSnapshot[]>([]);
   const [slideSize, setSlideSize] = useState<SlideSize | null>(null);
   const [currentSlide, setCurrentSlide] = useState(0);
@@ -71,14 +76,16 @@ export function PowerPointSlidePreview({ buffer, errorMessage }: { buffer: Array
         await previewer.preview(buffer);
         if (cancelled) return;
 
+        // pptx-preview needs layout to render, so the slides are cleaned right after instead of before.
+        sanitizeElement(host);
+        openExternalLinksInNewTab(host);
         const wrappers = Array.from(host.querySelectorAll<HTMLElement>(".pptx-preview-slide-wrapper"));
         // pptx-preview sets each slide's render size inline (it keeps the deck's own ratio: 16:9, 4:3, A4...).
         // Read the inline style, not offsetWidth/Height: inactive slides are display:none and measure 0.
         setSlideSize(readSlideSize(wrappers[0]));
         setSlides(
           wrappers.map((slide) => ({
-            // Re-injected as thumbnails: drop anything executable, keep layout styles.
-            html: stripActiveContent(slide.innerHTML),
+            html: slide.innerHTML,
             background: parseStyleString(
               (slide.getAttribute("style") || "")
                 .split(";")
@@ -90,7 +97,9 @@ export function PowerPointSlidePreview({ buffer, errorMessage }: { buffer: Array
         setCurrentSlide(0);
       })
       .catch(() => {
-        if (!cancelled) setError(errorMessage);
+        if (cancelled) return;
+        setFailed(true);
+        onRenderError?.();
       });
 
     return () => {
@@ -98,7 +107,7 @@ export function PowerPointSlidePreview({ buffer, errorMessage }: { buffer: Array
       previewer?.destroy();
       host.replaceChildren();
     };
-  }, [buffer, errorMessage]);
+  }, [buffer, onRenderError]);
 
   // Show only the current slide of the rendered list.
   useEffect(() => {
@@ -124,6 +133,7 @@ export function PowerPointSlidePreview({ buffer, errorMessage }: { buffer: Array
   const scale = zoom ?? fitScale;
   const size = slideSize ?? { width: SLIDE_RENDER_WIDTH, height: SLIDE_RENDER_HEIGHT };
   const ready = slideSize !== null && slideCount > 0;
+  useFocusInDialog(rootRef, ready);
 
   const goTo = useCallback(
     (index: number) => setCurrentSlide(Math.max(0, Math.min(slideCount - 1, index))),
@@ -148,34 +158,27 @@ export function PowerPointSlidePreview({ buffer, errorMessage }: { buffer: Array
     action();
   };
 
-  if (error) {
-    return (
-      <div className="flex min-h-full flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-        <div className="flex size-12 items-center justify-center rounded-md bg-muted text-muted-foreground">
-          <AlertCircle className="size-6" />
-        </div>
-        <div className="max-w-xl text-sm text-muted-foreground">{error}</div>
-      </div>
-    );
-  }
+  if (failed) return <ViewerMessage message={t("renderFailed")} error />;
 
   const thumbnailHeight = Math.round((THUMBNAIL_WIDTH * size.height) / size.width);
   const thumbnailScale = THUMBNAIL_WIDTH / size.width;
 
   return (
     <div
-      className="ppt-viewer flex h-full w-full flex-col overflow-hidden bg-muted outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      ref={rootRef}
+      className="ppt-viewer relative flex h-full w-full flex-col overflow-hidden bg-muted outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       style={{ "--ppt-accent": POWERPOINT_ACCENT, "--ppt-paper": SLIDE_PAPER } as CSSProperties}
       tabIndex={0}
       onKeyDown={handleKeyDown}
     >
       <style>{PPT_VIEWER_CSS}</style>
+      {ready ? null : <ViewerLoading kind="pptx" />}
 
       <div className="flex min-h-0 flex-1">
         {/* Slide thumbnails pane */}
         <nav
           aria-label={t("slideList")}
-          className="hidden w-56 shrink-0 overflow-y-auto border-r border-border bg-surface-1 py-3 pl-2 pr-3 thin-scrollbar sm:block"
+          className="hidden w-56 shrink-0 overflow-y-auto border-r border-border bg-[var(--color-surface-1,var(--color-card))] py-3 pl-2 pr-3 thin-scrollbar sm:block"
         >
           <ol className="space-y-3">
             {slides.map((slide, index) => {
@@ -211,12 +214,6 @@ export function PowerPointSlidePreview({ buffer, errorMessage }: { buffer: Array
 
         {/* Stage: current slide centred, fit to window by default */}
         <div ref={stageRef} className="relative flex min-w-0 flex-1 overflow-auto thin-scrollbar">
-          {!ready ? (
-            <div className="absolute inset-0 z-10 flex items-center justify-center gap-3 text-sm text-muted-foreground">
-              <Loader2 className="size-5 animate-spin" />
-              {t("loading")}
-            </div>
-          ) : null}
           <div
             className={cn("ppt-slide relative m-auto shrink-0", !ready && "invisible")}
             style={{ width: size.width * scale, height: size.height * scale }}
@@ -231,64 +228,32 @@ export function PowerPointSlidePreview({ buffer, errorMessage }: { buffer: Array
       </div>
 
       {/* Status bar */}
-      <div className="flex h-9 shrink-0 items-center justify-between gap-3 border-t border-border bg-surface-1 px-3 text-xs text-muted-foreground select-none">
+      <div className="flex h-9 shrink-0 items-center justify-between gap-3 border-t border-border bg-[var(--color-surface-1,var(--color-card))] px-3 text-xs text-muted-foreground select-none">
         <span className="tabular-nums">
           {ready ? t("slidePosition", { current: currentSlide + 1, total: slideCount }) : ""}
         </span>
         <div className="flex items-center gap-1">
-          <StatusButton label={t("previousSlide")} disabled={!ready || currentSlide === 0} onClick={() => goTo(currentSlide - 1)}>
+          <IconButton label={t("previousSlide")} className="size-7" disabled={!ready || currentSlide === 0} onClick={() => goTo(currentSlide - 1)}>
             <ChevronLeft className="size-4" />
-          </StatusButton>
-          <StatusButton label={t("nextSlide")} disabled={!ready || currentSlide >= slideCount - 1} onClick={() => goTo(currentSlide + 1)}>
+          </IconButton>
+          <IconButton label={t("nextSlide")} className="size-7" disabled={!ready || currentSlide >= slideCount - 1} onClick={() => goTo(currentSlide + 1)}>
             <ChevronRight className="size-4" />
-          </StatusButton>
+          </IconButton>
         </div>
         <div className="flex items-center gap-1">
-          <StatusButton label={t("zoomOut")} disabled={!ready} onClick={() => zoomBy(-1)}>
+          <IconButton label={t("zoomOut")} className="size-7" disabled={!ready} onClick={() => zoomBy(-1)}>
             <Minus className="size-3.5" />
-          </StatusButton>
+          </IconButton>
           <span className="w-11 text-center tabular-nums">{Math.round(scale * 100)}%</span>
-          <StatusButton label={t("zoomIn")} disabled={!ready} onClick={() => zoomBy(1)}>
+          <IconButton label={t("zoomIn")} className="size-7" disabled={!ready} onClick={() => zoomBy(1)}>
             <Plus className="size-3.5" />
-          </StatusButton>
-          <StatusButton label={t("fitToWindow")} disabled={!ready} pressed={zoom === null} onClick={() => setZoom(null)}>
+          </IconButton>
+          <IconButton label={t("fitToWindow")} className="size-7" disabled={!ready} aria-pressed={zoom === null} onClick={() => setZoom(null)}>
             <Maximize className="size-3.5" />
-          </StatusButton>
+          </IconButton>
         </div>
       </div>
     </div>
-  );
-}
-
-function StatusButton({
-  label,
-  disabled,
-  pressed,
-  onClick,
-  children,
-}: {
-  label: string;
-  disabled?: boolean;
-  pressed?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      title={label}
-      aria-pressed={pressed}
-      className={cn(
-        "inline-flex size-7 items-center justify-center rounded-sm transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
-        "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-        pressed && "bg-accent text-foreground",
-      )}
-    >
-      {children}
-    </button>
   );
 }
 

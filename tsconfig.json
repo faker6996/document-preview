@@ -12,7 +12,9 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "declaration": true,
-    "noEmit": true
+    "noEmit": true,
+    "types": ["vite/client"],
+    "paths": { "@underverse-ui/document-preview": ["./src/index.ts"] }
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "demo"]
 }

@@ -20,7 +20,10 @@
     "xlsx",
     "pptx",
     "preview",
-    "tailwindcss"
+    "tailwindcss",
+    "markdown",
+    "csv",
+    "file-viewer"
   ],
   "type": "module",
   "sideEffects": [
@@ -31,15 +34,26 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./utils": {
-      "types": "./dist/utils.d.ts",
-      "import": "./dist/utils.js",
-      "require": "./dist/utils.cjs"
+      "import": {
+        "types": "./dist/utils.d.ts",
+        "default": "./dist/utils.js"
+      },
+      "require": {
+        "types": "./dist/utils.d.cts",
+        "default": "./dist/utils.cjs"
+      }
     },
+    "./styles.css": "./dist/styles.css",
     "./package.json": "./package.json"
   },
   "files": [
@@ -49,12 +63,16 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsup && npm run build:css",
+    "build:css": "node ./scripts/build-css.mjs",
     "prepare": "npm run build",
     "dev": "tsup --watch",
+    "demo": "vite demo",
+    "demo:build": "vite build demo",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run test && npm run build && npm run verify:exports",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build && npm run verify:exports",
     "release": "node ./scripts/release.mjs",
     "release:minor": "node ./scripts/release.mjs minor",
     "release:major": "node ./scripts/release.mjs major",
@@ -72,24 +90,36 @@
     "clsx": "^2.1.1",
     "docx-preview": "^0.4.1",
     "jszip": "^3.10.2",
-    "marked": "^18.3.0",
-    "papaparse": "^5.7.1",
+    "marked": "^18.4.5",
+    "papaparse": "^5.7.2",
     "pptx-preview": "^1.0.7",
     "prismjs": "^1.30.0",
-    "tailwind-merge": "^3.7.1"
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
-    "@types/papaparse": "^5.5.2",
+    "@eslint/js": "^10.0.1",
+    "@tailwindcss/cli": "^4.3.5",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/papaparse": "^5.5.3",
     "@types/prismjs": "^1.26.6",
-    "@types/react": "^19.3.1",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "jsdom": "^31.0.1",
-    "lucide-react": "^1.79.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
+    "jsdom": "^31.3.0",
+    "lucide-react": "^1.97.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.1"
+    "typescript-eslint": "^8.79.0",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22"

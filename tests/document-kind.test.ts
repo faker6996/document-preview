@@ -85,3 +85,21 @@ test("frames follow the document shape", () => {
   assert.equal(getDocumentPreviewFrame("audio").viewportHeight, "280px");
   assert.equal(getDocumentPreviewFrame("unsupported").viewportHeight, "320px");
 });
+
+test("an unknown extension gives way to the MIME type, a known one wins over it", () => {
+  const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  assert.equal(kindOf("Report v1.2", null, docx), "docx");
+  assert.equal(resolveDocumentExtension("Report v1.2", null, docx), "docx");
+  assert.equal(kindOf("Report", "v2", docx), "docx");
+  assert.equal(kindOf("index.ts", null, "video/mp2t"), "code");
+  assert.equal(kindOf("a.docx", null, "application/octet-stream"), "docx");
+  assert.equal(kindOf("table.bin", null, "application/vnd.oasis.opendocument.foo+xml"), "xml");
+  // Office types mention "openxmlformats" but are not XML files.
+  assert.equal(kindOf("x", null, "application/vnd.openxmlformats-officedocument.other"), "unsupported");
+});
+
+test("container formats follow the MIME type when it says audio or video", () => {
+  assert.equal(kindOf("voice.webm", null, "audio/webm"), "audio");
+  assert.equal(kindOf("clip.ogg", null, "video/ogg"), "video");
+  assert.equal(kindOf("clip.webm"), "video");
+});

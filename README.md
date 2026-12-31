@@ -16,14 +16,18 @@ for spreadsheets, a 16:9 or 4:3 stage for slides, a cinema frame for video, and 
 - **PowerPoint-like slides**: numbered thumbnails, slide fitted to the window (any aspect ratio), zoom presets,
   keyboard navigation, status bar.
 - **Right-sized dialog**: never smaller than readable, never larger than the screen, on desktop and mobile.
-- **Lazy**: each renderer (PDF, Excel, PowerPoint, Word, syntax highlighting) is downloaded only when a file of
-  that kind is opened.
+- **Search, zoom and print** for Word, Markdown, code and text; row filter for CSV; zoom, drag, pinch and rotate for images.
+- **Browse several files** with previous/next buttons and arrow keys, without closing the dialog.
+- **Lazy**: the entry is a few KB. The viewer and each renderer (PDF, Excel, PowerPoint, Word, syntax highlighting)
+  are downloaded only when a file of that kind is opened.
+- **Extensible**: plug in your own viewer for any format, add header buttons, listen to load, error and download events.
 - **Framework-agnostic**: React 18+. Works in Next.js App Router (components ship with `"use client"`), Vite, Remix…
 - **i18n**: English, Vietnamese, Korean and Japanese built in; every message can be overridden.
-- **Safe by default**: renderer HTML re-inserted into the page is stripped of scripts and event handlers.
+- **Safe by default**: HTML from Word, PowerPoint, Markdown and HTML files is stripped of scripts, event handlers and script links.
 
 Part of the [underverse](https://www.npmjs.com/package/@underverse-ui/underverse) family, but it does **not**
-depend on `@underverse-ui/underverse`: any React + Tailwind CSS v4 app can use it.
+depend on `@underverse-ui/underverse`: any React app can use it, with Tailwind CSS v4 or with the
+prebuilt stylesheet.
 
 ---
 
@@ -71,11 +75,13 @@ The app chrome follows your theme tokens; spreadsheet and slide "paper" stay lig
 
 - [Preview](#preview)
 - [Install](#install)
-- [Styling setup (Tailwind CSS v4)](#styling-setup-tailwind-css-v4)
+- [Styling setup](#styling-setup)
 - [Quick start](#quick-start)
+- [Several files](#several-files)
 - [Next.js](#nextjs)
 - [Authenticated / private files](#authenticated--private-files)
 - [PDF engine (pdfium.wasm)](#pdf-engine-pdfiumwasm)
+- [Custom viewers](#custom-viewers)
 - [API reference](#api-reference)
 - [Supported formats](#supported-formats)
 - [Dialog sizing](#dialog-sizing)
@@ -109,7 +115,24 @@ yarn add @underverse-ui/document-preview lucide-react
 The renderers (`@embedpdf/react-pdf-viewer`, `@js-preview/excel`, `pptx-preview`, `docx-preview`, `papaparse`,
 `prismjs`, `jszip`) are regular dependencies and are loaded on demand.
 
-## Styling setup (Tailwind CSS v4)
+## Styling setup
+
+### Without Tailwind CSS v4
+
+Import the prebuilt stylesheet once. It only affects the library's own elements, follows light and dark mode, and
+needs nothing else:
+
+```ts
+import "@underverse-ui/document-preview/styles.css";
+```
+
+Change colours by overriding the tokens listed below:
+
+```css
+.udp-root { --color-primary: #7c3aed; }
+```
+
+### With Tailwind CSS v4
 
 The UI chrome uses Tailwind utility classes with **semantic color tokens** — the same names as
 [shadcn/ui](https://ui.shadcn.com) and underverse. Tell Tailwind to scan the package:
@@ -121,9 +144,10 @@ The UI chrome uses Tailwind utility classes with **semantic color tokens** — t
 ```
 
 Tokens used: `background`, `foreground`, `card`, `card-foreground`, `muted`, `muted-foreground`, `accent`,
-`border`, `ring`, `primary`, `primary-foreground`, `success`, `destructive`, `surface-1`.
+`border`, `ring`, `primary`, `primary-foreground`, `destructive`. Optional: `success` (copy confirmation) and
+`surface-1` (toolbars; default: `card`).
 
-Apps that already use underverse or shadcn/ui have them. Otherwise add a minimal theme (light + dark):
+Apps that already use underverse or shadcn/ui have the required ones. Otherwise add a minimal theme (light + dark):
 
 ```css
 @theme {
@@ -214,6 +238,19 @@ import { UniversalDocumentViewer } from "@underverse-ui/document-preview";
 `DocumentPreviewProvider` is optional: without it the defaults below apply (English, plain `fetch`).
 Wrap your app (or layout) once to configure every viewer.
 
+## Several files
+
+Pass the list and a setter to browse files inside the dialog, with buttons and the left/right arrow keys:
+
+```tsx
+<DocumentPreviewDialog
+  file={preview}
+  files={attachments}
+  onFileChange={setPreview}
+  onClose={() => setPreview(null)}
+/>
+```
+
 ## Next.js
 
 The package entry is marked `"use client"`, so you can import it from client components. Put the provider in
@@ -251,6 +288,15 @@ refresh sessions or call your API client. `resolveUrl` maps stored paths to load
 </DocumentPreviewProvider>
 ```
 
+The download button uses the same `fetcher` and saves the file from memory, so tokens are sent and signed URLs (S3,
+GCS…) are requested exactly as you passed them. To let the browser download from your server instead, return a link:
+
+```tsx
+<DocumentPreviewProvider getDownloadUrl={(url) => `${url}?download=true`}>
+```
+
+> Up to 0.2.0 the button always added `download=true` to the URL. If your server relies on it, use the line above.
+
 Images, video and audio are loaded directly by `<img src>`, `<video src>` and `<audio src>` (no fetcher,
 supporting streaming / range requests), so media URLs must be loadable by the browser directly (cookie
 session, signed URL or public URL).
@@ -271,6 +317,25 @@ cp node_modules/@embedpdf/pdfium/dist/pdfium.wasm public/pdfium.wasm
 
 Tip: add the copy step to `postinstall` so the file stays in sync with the installed version.
 
+## Custom viewers
+
+`renderers` adds formats or replaces built-in viewers. The first match wins:
+
+```tsx
+<DocumentPreviewProvider
+  renderers={[
+    {
+      match: ({ extension }) => extension === "glb",
+      render: ({ buffer, name }) => <ModelViewer data={buffer} title={name} />,
+      frame: { width: "min(1200px, 100%)", viewportHeight: "min(calc(100dvh - 7rem), 800px)" },
+    },
+  ]}
+>
+```
+
+The file is downloaded with your `fetcher` and passed as `buffer`. Set `fetchContent: false` if the viewer loads `url`
+by itself. `canPreviewDocumentFile` only knows built-in formats: check your own extensions before opening the dialog.
+
 ## API reference
 
 ### `<DocumentPreviewProvider>`
@@ -281,6 +346,10 @@ Tip: add the copy step to `postinstall` so the file stays in sync with the insta
 | `messages` | `Partial<DocumentPreviewMessages>` | — | Override individual messages |
 | `fetcher` | `(url: string, init?: RequestInit) => Promise<Response>` | `fetch(url, { credentials: "include", ...init })` | Downloads file bytes |
 | `resolveUrl` | `(url: string) => string \| undefined` | identity | Maps a stored path to the URL to load |
+| `getDownloadUrl` | `(url: string) => string` | — | Direct link for the download button instead of `fetcher` |
+| `theme` | `"auto" \| "light" \| "dark" \| "system"` | `"auto"` | Colours of code, the PDF viewer and `styles.css`. `auto` follows the page (`.dark`, `data-theme`, `color-scheme`, background), then the system |
+| `fallbackEncoding` | `string` | from `locale` | Encoding of text files that are not Unicode, e.g. `"windows-1258"` |
+| `renderers` | `DocumentRenderer[]` | — | [Custom viewers](#custom-viewers) |
 | `pdfWasmUrl` | `string` | EmbedPDF default | URL of `pdfium.wasm` |
 
 ### `<DocumentPreviewDialog>`
@@ -289,6 +358,12 @@ Tip: add the copy step to `postinstall` so the file stays in sync with the insta
 |---|---|---|
 | `file` | `DocumentPreviewFile \| null` | File to show; `null` closes the dialog |
 | `onClose` | `() => void` | Called on close button, overlay click or `Esc` |
+| `files` | `DocumentPreviewFile[]` | Files to browse; `file` is found by its `url` |
+| `onFileChange` | `(file) => void` | Called with the file to show next; required with `files` |
+| `onLoad` | `(file) => void` | The file was downloaded, or the media is ready |
+| `onError` | `(file, { reason, status? }) => void` | `reason` is `"http"`, `"network"` or `"render"` |
+| `onDownload` | `(file) => void` | The download button was used |
+| `renderHeaderActions` | `(file) => ReactNode` | Extra buttons in the header |
 
 ```ts
 type DocumentPreviewFile = {
@@ -316,6 +391,8 @@ type DocumentPreviewFile = {
 | `seamless` | `boolean` | `false` | No border / radius |
 | `presentation` | `"inline" \| "dialog"` | `"inline"` | `"dialog"` sizes the content per document kind (used by `DocumentPreviewDialog`) |
 | `onClose` | `() => void` | — | Shows a close button in the header |
+| `navigation` | `{ index, count, onPrevious?, onNext? }` | — | Previous/next buttons in the header |
+| `onLoad`, `onError`, `onDownload`, `renderHeaderActions` | | — | Same as in the dialog |
 
 ### Helpers — `@underverse-ui/document-preview/utils`
 
@@ -327,7 +404,8 @@ Framework-free (no React import), usable on the server:
 | `resolveDocumentExtension(name, ext?, mime?)` | Normalized extension (`"xlsx"`, `"pdf"`, …) |
 | `resolveDocumentViewerKind(extension, mime?)` | `"pdf" \| "docx" \| "xlsx" \| "csv" \| "pptx" \| "markdown" \| "html" \| "code" \| "text" \| "xml" \| "json" \| "image" \| "video" \| "audio" \| "archive" \| "legacy" \| "unsupported"` |
 | `getDocumentPreviewFrame(kind)` | `{ width, viewportHeight? }` CSS sizes used by the dialog |
-| `stripActiveContent(html)` | Removes scripts, iframes, `on*` handlers and `javascript:` URLs (browser only) |
+| `stripActiveContent(html, options?)` | Removes scripts, iframes, `on*` handlers and `javascript:` URLs (browser only). `isolateFromPage: true` also removes styles, ids and classes |
+| `isDangerousUrl(url)` | `true` for script URLs, including obfuscated spellings |
 | `DOCUMENT_PREVIEW_MESSAGES` | Built-in messages per locale |
 
 Everything is also re-exported from the main entry.
@@ -337,19 +415,19 @@ Everything is also re-exported from the main entry.
 | Kind | Extensions / MIME | Rendering |
 |---|---|---|
 | PDF | `pdf`, `application/pdf` | PDF viewer with toolbar, thumbnails, search and zoom |
-| Word | `docx` | Paged document |
+| Word | `docx` | Paged document fitted to the width, search, zoom, print |
 | Excel | `xlsx`, `xls`, `application/vnd.ms-excel` | Excel-like grid: formula bar, headers, selection, sheet tabs |
-| CSV | `csv`, `tsv` | Table with sticky header |
+| CSV | `csv`, `tsv` | Table with sticky header, row filter, zoom, print |
 | PowerPoint | `pptx` | PowerPoint-like Normal view |
 | Markdown | `md`, `markdown`, `mdx`, `text/markdown` | Rendered GFM Markdown (sanitized) + Source toggle, copy button |
 | HTML | `html`, `htm`, `text/html` | Sandboxed `<iframe>` preview (sanitized, no scripts) + Source toggle |
 | Code | `ts`, `tsx`, `js`, `jsx`, `py`, `java`, `c`, `cpp`, `cs`, `go`, `rs`, `rb`, `php`, `sql`, `sh`, `yaml`, `toml`, `ini`, `css`, `scss`, `graphql`, `diff`, `Dockerfile`, … | Syntax highlighted (lazy Prism grammars) with line numbers, copy button |
 | Data | `json`, `xml` | Syntax highlighted with line numbers, pretty-printed JSON, copy button |
 | Text | `txt`, `log`, `text/*` | Plain text with copy button |
-| Image | `png`, `jpg`, `jpeg`, `webp`, `gif`, `bmp`, `ico`, `avif`, `svg`, `image/*` | Natural size fit (never upscaled) with zoom & rotate controls |
+| Image | `png`, `jpg`, `jpeg`, `webp`, `gif`, `bmp`, `ico`, `avif`, `svg`, `image/*` | Fitted, never upscaled; zoom, drag, pinch and rotate |
 | Video | `mp4`, `webm`, `ogv`, `mov`, `m4v`, `video/*` | Native HTML5 player with range streaming |
 | Audio | `mp3`, `wav`, `ogg`, `m4a`, `flac`, `aac`, `opus`, `weba`, `audio/*` | Native HTML5 player card |
-| Archive | `zip`, `application/zip` | Searchable file tree with per-entry inline preview and download |
+| Archive | `zip`, `application/zip` | Folder tree with filter, inline preview and download per file |
 | Legacy | `doc`, `ppt`, `rtf`, `odt`, `ods`, `odp` | Cannot be rendered in a browser: explanation + download button |
 | Other | anything else | `canPreviewDocumentFile` returns `false`; open or download it yourself |
 
@@ -375,9 +453,12 @@ overflows the screen. Use `getDocumentPreviewFrame(kind)` to reuse the same size
 | Where | Keys | Action |
 |---|---|---|
 | Dialog | `Esc` | Close (exits fullscreen first) |
+| Dialog with `files` | `←` / `→` | Previous / next file (images, Word, Markdown, HTML, text, ZIP) |
 | PowerPoint | `→` `↓` `PageDown` / `←` `↑` `PageUp` | Next / previous slide |
 | PowerPoint | `Home` / `End` | First / last slide |
-| Text, JSON, XML, CSV | `Ctrl`/`⌘` + `A` | Select the document content only |
+| Word, Markdown, code, text | `Ctrl`/`⌘` + `F`, then `Enter` / `Shift` + `Enter` | Search, next / previous match |
+| Word, Markdown, code, text, CSV | `Ctrl`/`⌘` + `A` | Select the document content only |
+| Images | `Ctrl`/`⌘` + wheel, double click | Zoom at the cursor, toggle fit |
 
 ## Internationalization
 
@@ -395,16 +476,20 @@ Placeholders use `{name}`. Message keys:
 | `preview`, `download`, `close` | Header label and buttons |
 | `fullscreen`, `exitFullscreen` | Fullscreen button |
 | `copyContent`, `copied`, `copyFailed` | Copy button (text, JSON, XML, CSV) |
-| `loading`, `loadFailed` (`{status}`), `renderFailed` | Loading and errors |
+| `loading`, `loadingProgress` (`{percent}`), `loadFailed` (`{status}`), `renderFailed`, `retry`, `downloadFailed` | Loading and errors |
 | `unavailable`, `fileUrlUnavailable`, `unsupported`, `legacyUnsupported` | Messages instead of a preview |
-| `noRows`, `spreadsheetUnavailable` | Tables and spreadsheets |
+| `noRows`, `spreadsheetUnavailable`, `filterRows`, `rowsSummary` (`{shown}`, `{total}`), `noMatchingRows`, `showMore` | Tables and spreadsheets |
 | `cellAddress`, `cellContent` | Excel formula bar |
 | `slideList`, `slideThumbnail` (`{index}`), `slidePosition` (`{current}`, `{total}`) | PowerPoint pane and status bar |
-| `previousSlide`, `nextSlide`, `previousPage`, `nextPage` | Navigation |
-| `zoomIn`, `zoomOut`, `fitToWindow`, `rotate`, `resetView` | Zoom & image controls |
+| `previousSlide`, `nextSlide`, `previousPage`, `nextPage`, `previousFile`, `nextFile`, `filePosition` (`{current}`, `{total}`) | Navigation |
+| `zoomIn`, `zoomOut`, `fitToWindow`, `actualSize`, `rotate`, `resetView`, `print` | Zoom, image and print controls |
+| `search`, `searchPlaceholder`, `searchPosition` (`{current}`, `{total}`), `noMatches`, `previousMatch`, `nextMatch`, `closeSearch` | Text search |
 | `renderedView`, `sourceView` | Markdown / HTML view mode toggle |
-| `archiveEmpty`, `archiveSummary` (`{count}`, `{size}`), `searchFiles`, `noMatchingFiles`, `backToArchive`, `fileName`, `fileSize` | ZIP archive explorer |
+| `archiveEmpty`, `archiveSummary` (`{count}`, `{size}`), `searchFiles`, `noMatchingFiles`, `backToArchive`, `archiveEntryFailed` (`{name}`), `expandFolder`, `collapseFolder`, `fileName`, `fileSize` | ZIP archive explorer |
 | `mediaPlaybackFailed` | Video / audio playback error |
+
+The PDF toolbar follows `locale` too: the four languages above, plus those built into EmbedPDF (German, Spanish,
+French, Dutch, Swedish, Portuguese and Chinese).
 
 The built-in texts are in [`src/i18n`](./src/i18n). Pull requests for new languages are welcome.
 
@@ -419,15 +504,17 @@ The built-in texts are in [`src/i18n`](./src/i18n). Pull requests for new langua
 
 ## Security
 
-- **Slide thumbnails, Markdown and HTML previews** always pass through `stripActiveContent` (scripts,
-  iframes, objects, forms, `on*` handlers and `javascript:`/`vbscript:`/`data:text/html` URLs are removed).
-  HTML previews additionally render inside a strict `<iframe sandbox="">`. This cannot be turned off.
+- **Word, PowerPoint, Markdown and HTML** content is sanitized: scripts, iframes, objects, forms, `on*` handlers and
+  `javascript:`/`vbscript:`/`data:text/html` links (also obfuscated ones) are removed. This cannot be turned off.
+- **Markdown** is rendered in the page, so raw HTML in it also loses styles, ids and classes and cannot cover the app.
+- **HTML** previews additionally render inside a strict `<iframe sandbox="">`.
 - **SVG** is shown through `<img>`, which does not execute scripts. Still validate and sanitize uploads on the server.
 - **Network**: file bytes are fetched with your `fetcher`; the library makes no other requests except loading
-  its own lazy chunks and (unless `pdfWasmUrl` is set) the PDF engine.
+  its own lazy chunks and (unless `pdfWasmUrl` is set) the PDF engine. Markdown and HTML files may contain images
+  from other sites, which the browser loads; restrict them with a Content Security Policy if that matters to you.
 - Files are rendered entirely in the browser; nothing is uploaded anywhere.
 
-Report vulnerabilities privately through [GitHub security advisories](https://github.com/faker6996/document-preview/security/advisories/new).
+See [SECURITY.md](./SECURITY.md) to report a vulnerability.
 
 ## Browser support
 
@@ -438,7 +525,10 @@ WebAssembly (PDF) and the Fullscreen API (optional).
 
 | Symptom | Fix |
 |---|---|
-| Unstyled dialog / missing colors | Add the `@source` line and make sure the color tokens exist ([Styling setup](#styling-setup-tailwind-css-v4)) |
+| Unstyled dialog / missing colors | Import `styles.css`, or add the `@source` line and the color tokens ([Styling setup](#styling-setup)) |
+| Download button opens the file in a tab | The file server blocks cross-origin reads: allow your origin with CORS or set `getDownloadUrl` |
+| Code or PDF has the wrong colour scheme | Set `theme` on the provider |
+| Accented letters are wrong in CSV or text | The file is not Unicode: set `locale` or `fallbackEncoding` |
 | "Failed to load (401/403)" | Pass a `fetcher` that sends your credentials, or check CORS for cross-origin file servers |
 | PDF stays blank in an intranet | Serve `pdfium.wasm` yourself and set `pdfWasmUrl` |
 | Spreadsheet text looks serif | Install Carlito/Liberation fonts, or the original Office fonts |
@@ -451,20 +541,11 @@ WebAssembly (PDF) and the Fullscreen API (optional).
 git clone https://github.com/faker6996/document-preview.git
 cd document-preview
 npm install
-npm run check   # typecheck + tests + build
-npm run dev     # rebuild on change (use `npm link` to try it in an app)
+npm run demo    # demo with sample files, on the library source
+npm run check   # typecheck, lint, tests, build
 ```
 
-Project layout:
-
-```
-src/
-  components/   DocumentPreviewDialog, UniversalDocumentViewer, Excel/PowerPoint/PDF previews
-  lib/          kind detection & sizing, sanitizer, spreadsheet/slide helpers
-  i18n/         en / vi / ko / ja messages
-  context.tsx   DocumentPreviewProvider
-tests/          unit tests (vitest)
-```
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for the project layout and how to add a format.
 
 ## Releasing
 

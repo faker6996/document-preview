@@ -63,4 +63,5 @@ jobs:
       - name: Import the built entry points
         run: |
           node --input-type=module -e "const m = await import('./dist/utils.js'); if (typeof m.canPreviewDocumentFile !== 'function') throw new Error('utils ESM entry broken');"
+          node --input-type=module -e "const m = await import('./dist/index.js'); if (!m.DocumentPreviewDialog) throw new Error('main ESM entry broken');"
           node -e "const m = require('./dist/utils.cjs'); if (typeof m.getDocumentPreviewFrame !== 'function') throw new Error('utils CJS entry broken');"

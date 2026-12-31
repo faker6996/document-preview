@@ -3,6 +3,10 @@
 All notable changes to `@underverse-ui/document-preview` are documented here.
 The project follows [Semantic Versioning](https://semver.org).
 
+## 0.3.0 — 2026-12-31
+
+- feat: file navigation, search, zoom, print, custom viewers and a prebuilt stylesheet (0840ae5)
+
 ## 0.2.0 — 2026-11-25
 
 - feat: add preview support for video, audio, markdown, html, code and zip archives (948f62d)

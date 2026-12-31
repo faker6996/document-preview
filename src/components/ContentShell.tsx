@@ -18,6 +18,7 @@ import { useTextSearch } from "../hooks/useTextSearch";
 import { cn } from "../lib/cn";
 import { printHtml } from "../lib/print";
 import { nextSlideZoom } from "../lib/slide-viewer";
+import { FocusRing } from "./FocusRing";
 import { IconButton } from "./IconButton";
 
 const INTERACTIVE_SELECTOR = "a, button, input, select, textarea, [contenteditable='true']";
@@ -188,20 +189,23 @@ export function ContentShell({
         </IconButton>
         {copyButton}
       </div>
-      <div
-        ref={scrollerRef}
-        role="region"
-        aria-label={title}
-        tabIndex={0}
-        onPointerDown={handlePointerDown}
-        className={cn(
-          "thin-scrollbar relative min-h-0 flex-1 overflow-auto focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          className,
-        )}
-      >
-        <div ref={contentRef} className={cn("min-h-full", contentClassName)} style={{ zoom: scale } as CSSProperties}>
-          {children}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollerRef}
+          role="region"
+          aria-label={title}
+          tabIndex={0}
+          onPointerDown={handlePointerDown}
+          className={cn(
+            "peer thin-scrollbar relative min-h-0 flex-1 overflow-auto outline-hidden",
+            className,
+          )}
+        >
+          <div ref={contentRef} className={cn("min-h-full", contentClassName)} style={{ zoom: scale } as CSSProperties}>
+            {children}
+          </div>
         </div>
+        <FocusRing className="peer-focus-visible:block" />
       </div>
     </div>
   );

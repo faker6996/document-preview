@@ -6,6 +6,7 @@ import { useDocumentPreviewConfig } from "../context";
 import { useFocusInDialog } from "../hooks/useFocusInDialog";
 import { cn } from "../lib/cn";
 import { clampImageZoom, fitImageScale, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM, rotatedSize, type Size, stepImageZoom } from "../lib/image-zoom";
+import { FocusRing } from "./FocusRing";
 import { IconButton } from "./IconButton";
 import { ViewerMessage } from "./ViewerMessage";
 
@@ -177,7 +178,7 @@ export function ImagePreview({
         onPointerCancel={endDrag}
         onDoubleClick={(event) => (view ? setView(null) : zoomTo((value) => (value < 1 ? 1 : 2), { x: event.clientX, y: event.clientY }))}
         className={cn(
-          "thin-scrollbar flex overflow-auto p-4 pb-16 outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "peer thin-scrollbar flex overflow-auto p-4 pb-16 outline-hidden",
           view ? "absolute inset-0 cursor-grab active:cursor-grabbing" : cn("h-full w-full", FIT_CLASSES[fit].frame),
         )}
       >
@@ -215,6 +216,7 @@ export function ImagePreview({
           />
         </div>
       </div>
+      <FocusRing className="peer-focus-visible:block" />
 
       {ready ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">

@@ -7,6 +7,7 @@ import { useFocusInDialog } from "../hooks/useFocusInDialog";
 import { cn } from "../lib/cn";
 import { openExternalLinksInNewTab, sanitizeElement } from "../lib/sanitize";
 import { clampSlideZoom, fitSlideScale, nextSlideZoom, SLIDE_RENDER_HEIGHT, SLIDE_RENDER_WIDTH } from "../lib/slide-viewer";
+import { FocusRing } from "./FocusRing";
 import { IconButton } from "./IconButton";
 import { ViewerLoading } from "./ViewerLoading";
 import { ViewerMessage } from "./ViewerMessage";
@@ -166,7 +167,7 @@ export function PowerPointSlidePreview({ buffer, onRenderError }: { buffer: Arra
   return (
     <div
       ref={rootRef}
-      className="ppt-viewer relative flex h-full w-full flex-col overflow-hidden bg-muted outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      className="ppt-viewer group/slides relative flex h-full w-full flex-col overflow-hidden bg-muted outline-hidden"
       style={{ "--ppt-accent": POWERPOINT_ACCENT, "--ppt-paper": SLIDE_PAPER } as CSSProperties}
       tabIndex={0}
       onKeyDown={handleKeyDown}
@@ -253,6 +254,7 @@ export function PowerPointSlidePreview({ buffer, onRenderError }: { buffer: Arra
           </IconButton>
         </div>
       </div>
+      <FocusRing className="group-focus-visible/slides:block" />
     </div>
   );
 }

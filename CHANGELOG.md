@@ -3,6 +3,11 @@
 All notable changes to `@underverse-ui/document-preview` are documented here.
 The project follows [Semantic Versioning](https://semver.org).
 
+## 0.3.1 — 2026-12-31
+
+- fix: show the whole keyboard focus ring around document panes (888120c)
+- docs: retake README screenshots and GIFs with the new interface (75c2f28)
+
 ## 0.3.0 — 2026-12-31
 
 - feat: file navigation, search, zoom, print, custom viewers and a prebuilt stylesheet (0840ae5)
